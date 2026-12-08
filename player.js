@@ -151,7 +151,7 @@ async function api(method, path, body, retried) {
   }
   if (!res.ok) {
     let reason = '';
-    try { reason = (await res.json()).error?.reason || ''; } catch {}
+    try { const e = (await res.json()).error || {}; reason = e.reason || e.message || ''; } catch {}
     throw Object.assign(new Error('api ' + res.status), { status: res.status, reason });
   }
   return res.status === 204 || res.status === 202 ? null : res.json().catch(() => null);
@@ -263,7 +263,11 @@ async function main() {
     currentUri = await resolveCard(cards[card]);
   } catch (err) {
     if (err.status === 401) { show(ui.connect, true); say('Spotify needs you to connect again.'); return; }
-    say('Couldn’t reach Spotify.', 'Check the connection and scan again.');
+    if (err.status === 403) {
+      say('Spotify refused this account.', 'Add this Spotify email under User Management in the app. The app owner also needs Premium. (403 ' + (err.reason || '') + ')');
+      return;
+    }
+    say('Couldn’t reach Spotify.', 'Error ' + (err.status || err.message) + ' ' + (err.reason || '') + '. Scan again.');
     return;
   }
   if (!currentUri) { say('Spotify couldn’t find this card’s song.', 'Its entry in cards.json needs a track link.'); return; }
