@@ -8,7 +8,7 @@ const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
 // The redirect URI is this page's own address. Add exactly this address
 // (for example https://yourname.github.io/scene-it/) to the app's Redirect URIs.
 const REDIRECT_URI = location.origin + location.pathname;
-const SCOPES = 'user-modify-playback-state user-read-playback-state';
+const SCOPES = 'user-modify-playback-state user-read-playback-state user-read-private';
 const API = 'https://api.spotify.com/v1';
 
 const $ = (id) => document.getElementById(id);
@@ -58,7 +58,7 @@ async function resolveCard(card) {
     ? [card.q]
     : [`track:"${clean(card.song)}" artist:"${clean(card.artist)}"`, `${card.song} ${card.artist}`];
   for (const q of queries) {
-    const data = await api('GET', '/search?type=track&limit=1&market=from_token&q=' + encodeURIComponent(q));
+    const data = await api('GET', '/search?type=track&limit=1&q=' + encodeURIComponent(q));
     const hit = data && data.tracks && data.tracks.items && data.tracks.items[0];
     if (hit) return hit.uri;
   }
@@ -96,6 +96,7 @@ async function startLogin(card) {
 }
 
 function saveTokens(data) {
+  store.set('sceneit_scopes', SCOPES);
   store.set('sceneit_access', data.access_token);
   if (data.refresh_token) store.set('sceneit_refresh', data.refresh_token);
   store.set('sceneit_expires', String(Date.now() + (data.expires_in - 60) * 1000));
@@ -123,6 +124,7 @@ async function finishLogin(code, state) {
 }
 
 async function accessToken() {
+  if (store.get('sceneit_scopes') !== SCOPES) return null;
   const token = store.get('sceneit_access');
   const expires = Number(store.get('sceneit_expires') || 0);
   if (token && Date.now() < expires) return token;
