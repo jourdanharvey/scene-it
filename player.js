@@ -16,6 +16,8 @@ const ui = {
   record: $('record'), cardNo: $('cardNo'), msg: $('msg'), hint: $('hint'),
   connect: $('connectBtn'), play: $('playBtn'), controls: $('controls'),
   pause: $('pauseBtn'), replay: $('replayBtn'),
+  scan: $('scanBtn'), scanner: $('scanner'), video: $('video'),
+  scanMsg: $('scanMsg'), cancelScan: $('cancelScanBtn'),
 };
 
 // ---------- storage (wrapped: private windows can refuse it) ----------
@@ -189,7 +191,7 @@ async function playCard() {
     spinning(true);
     show(ui.play, false);
     show(ui.controls, true);
-    say('Name the movie. Then the year.', 'Flip the card to check. Scan the next card when you’re done.');
+    say('Name the movie. Then the year.', 'Flip the card to check, then tap Scan next card.');
   } catch (err) {
     if (err.status === 401) { show(ui.connect, true); say('Spotify needs you to connect again.'); }
     else if (err.status === 403) say('Spotify wouldn’t play this.', 'Playback needs Spotify Premium, and this account must be added to the app.');
@@ -244,25 +246,41 @@ async function main() {
   ui.play.onclick = playCard;
   ui.pause.onclick = togglePause;
   ui.replay.onclick = playCard;
-
-  if (card) { ui.cardNo.textContent = 'No. ' + card; show(ui.cardNo, true); }
+  ui.scan.onclick = openScanner;
+  ui.cancelScan.onclick = () => { closeScanner(); };
 
   if (!(await accessToken())) {
+    if (card) { ui.cardNo.textContent = 'No. ' + card; show(ui.cardNo, true); }
     show(ui.connect, true);
     say('Connect Spotify once on this phone.', 'After that, every scan just plays.');
     return;
   }
 
-  if (!card) { say('Ready. Scan a card to play.'); return; }
+  show(ui.scan, true);
+  if (!card) { say('Ready. Tap Scan next card to start.'); return; }
+  await loadCard(card, false);
+}
 
-  let cards = {};
-  try {
-    const res = await fetch('cards.json', { cache: 'no-cache' });
-    cards = await res.json();
-  } catch {}
+// ---------- loading a card (from the address, or from the in-page scanner) ----------
+let cardsCache = null;
+async function loadCard(card, autoplay) {
+  ui.cardNo.textContent = 'No. ' + card;
+  show(ui.cardNo, true);
+  show(ui.play, false);
+  show(ui.controls, false);
+  spinning(false);
+  currentUri = null;
+  history.replaceState(null, '', REDIRECT_URI + '?c=' + card);
+
+  if (!cardsCache) {
+    try {
+      const res = await fetch('cards.json', { cache: 'no-cache' });
+      cardsCache = await res.json();
+    } catch { cardsCache = null; }
+  }
   say('Finding the song…');
   try {
-    currentUri = await resolveCard(cards[card]);
+    currentUri = await resolveCard(cardsCache && cardsCache[card]);
   } catch (err) {
     if (err.status === 401) { show(ui.connect, true); say('Spotify needs you to connect again.'); return; }
     if (err.status === 403) {
@@ -274,9 +292,70 @@ async function main() {
   }
   if (!currentUri) { say('Spotify couldn’t find this card’s song.', 'Its entry in cards.json needs a track link.'); return; }
 
-  // Phone browsers only allow playback to start from a tap.
+  if (autoplay) { await playCard(); return; }
   show(ui.play, true);
   say('Ready when you are.');
+}
+
+// ---------- in-page scanner, so every card plays in this same tab ----------
+let stream = null;
+let scanning = false;
+const canvas = document.createElement('canvas');
+const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+function cardFromText(text) {
+  try {
+    const u = new URL(text);
+    if (u.host !== location.host) return null;
+    const c = u.searchParams.get('c');
+    return c && /^\d{1,3}$/.test(c) ? c.padStart(3, '0') : null;
+  } catch { return null; }
+}
+
+async function openScanner() {
+  ui.scanMsg.textContent = 'Point at the QR code on the next card.';
+  show(ui.scanner, true);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+  } catch {
+    ui.scanMsg.textContent = 'The camera is blocked. Allow camera access for this site in your browser settings, then try again.';
+    return;
+  }
+  ui.video.srcObject = stream;
+  await ui.video.play().catch(() => {});
+  scanning = true;
+  requestAnimationFrame(scanFrame);
+}
+
+function closeScanner() {
+  scanning = false;
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  ui.video.srcObject = null;
+  show(ui.scanner, false);
+}
+
+function scanFrame() {
+  if (!scanning) return;
+  const v = ui.video;
+  if (v.readyState >= 2 && v.videoWidth && window.jsQR) {
+    const scale = Math.min(1, 640 / v.videoWidth);
+    canvas.width = Math.round(v.videoWidth * scale);
+    canvas.height = Math.round(v.videoHeight * scale);
+    ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const hit = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    if (hit && hit.data) {
+      const card = cardFromText(hit.data);
+      if (card) {
+        closeScanner();
+        loadCard(card, true);
+        return;
+      }
+      ui.scanMsg.textContent = 'That code isn’t a Scene It card.';
+    }
+  }
+  requestAnimationFrame(scanFrame);
 }
 
 main();

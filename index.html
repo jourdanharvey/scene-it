@@ -45,6 +45,16 @@
   .row button { flex: 1; }
   [hidden] { display: none !important; }
   footer { font-size: 12px; color: var(--muted); }
+  .scanner {
+    position: fixed; inset: 0; z-index: 10; background: #000;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+    padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom));
+  }
+  .viewfinder { position: relative; width: min(80vw, 340px); aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: #111; }
+  .viewfinder video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .viewfinder::after { content: ""; position: absolute; inset: 14%; border: 3px solid var(--amber); border-radius: 12px; }
+  .scanner .msg { min-height: 0; }
+  .scanner button { max-width: 340px; }
 </style>
 </head>
 <body>
@@ -72,11 +82,19 @@
       <button class="ghost" id="pauseBtn">Pause</button>
       <button class="ghost" id="replayBtn">Replay</button>
     </div>
+    <button id="scanBtn" hidden>Scan next card</button>
     <p class="sub" id="hint" hidden></p>
   </main>
 
-  <footer>Keep this page open. Don't swipe down: the lock screen shows the song. · v4</footer>
+  <div class="scanner" id="scanner" hidden>
+    <div class="viewfinder"><video id="video" playsinline muted></video></div>
+    <p class="msg" id="scanMsg">Point at the QR code on the next card.</p>
+    <button class="ghost" id="cancelScanBtn">Cancel</button>
+  </div>
 
-  <script src="player.js?v=4"></script>
+  <footer>Keep this page open. Don't swipe down: the lock screen shows the song. · v5</footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+  <script src="player.js?v=5"></script>
 </body>
 </html>
