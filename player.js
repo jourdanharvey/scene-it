@@ -3,7 +3,7 @@
 // to play that card's song, and never fetches or shows the song's name.
 
 // 1. Paste the Client ID of your Spotify developer app here.
-const CLIENT_ID = 'PASTE_YOUR_SPOTIFY_CLIENT_ID_HERE';
+const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
 
 // The redirect URI is this page's own address. Add exactly this address
 // (for example https://yourname.github.io/scene-it/) to the app's Redirect URIs.
