@@ -175,17 +175,56 @@ let currentUri = null;
 let deviceId = null;
 let paused = false;
 
+// The phone's Spotify app drops off Spotify's device list once it has sat idle in the
+// background for a while. Try a few times, then fall back to the phone used last time.
+async function startOnSomeDevice() {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const body = { uris: [currentUri], position_ms: 0 };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const device = await pickDevice();
+    if (device) {
+      try {
+        await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(device.id), body);
+        store.set('sceneit_last_device', device.id);
+        return device.id;
+      } catch (err) { if (err.status !== 404) throw err; }
+    }
+    await sleep(800);
+  }
+  const last = store.get('sceneit_last_device');
+  if (last) {
+    try {
+      await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(last), body);
+      return last;
+    } catch (err) { if (err.status !== 404) throw err; }
+  }
+  return null;
+}
+
+let waitingForWake = false;
+function askToWake() {
+  waitingForWake = true;
+  say('Spotify is asleep.', 'Tap Wake Spotify. It opens the Spotify app for a second. Then come straight back here and the song starts.');
+  ui.play.textContent = 'Wake Spotify';
+  show(ui.play, true);
+  ui.play.onclick = () => { location.href = 'spotify:'; };
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && waitingForWake) {
+    waitingForWake = false;
+    ui.play.textContent = 'Tap to play';
+    ui.play.onclick = playCard;
+    setTimeout(playCard, 600);
+  }
+});
+
 async function playCard() {
   ui.play.disabled = true;
   say('Starting the music…');
   try {
-    const device = await pickDevice();
-    if (!device) {
-      say('Spotify isn’t awake yet.', 'Open the Spotify app for a second, come back here, then tap again.');
-      return;
-    }
-    deviceId = device.id;
-    await api('PUT', '/me/player/play?device_id=' + encodeURIComponent(deviceId), { uris: [currentUri], position_ms: 0 });
+    const id = await startOnSomeDevice();
+    if (!id) { askToWake(); return; }
+    deviceId = id;
     paused = false;
     ui.pause.textContent = 'Pause';
     spinning(true);
@@ -195,7 +234,7 @@ async function playCard() {
   } catch (err) {
     if (err.status === 401) { show(ui.connect, true); say('Spotify needs you to connect again.'); }
     else if (err.status === 403) say('Spotify wouldn’t play this.', 'Playback needs Spotify Premium, and this account must be added to the app.');
-    else if (err.status === 404) say('Spotify isn’t awake yet.', 'Open the Spotify app for a second, come back here, then tap again.');
+    else if (err.status === 404) askToWake();
     else say('Something went wrong starting the song.', 'Tap to try again.');
   } finally {
     ui.play.disabled = false;
@@ -264,6 +303,9 @@ async function main() {
 // ---------- loading a card (from the address, or from the in-page scanner) ----------
 let cardsCache = null;
 async function loadCard(card, autoplay) {
+  waitingForWake = false;
+  ui.play.textContent = 'Tap to play';
+  ui.play.onclick = playCard;
   ui.cardNo.textContent = 'No. ' + card;
   show(ui.cardNo, true);
   show(ui.play, false);
