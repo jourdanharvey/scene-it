@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Scene It track finder</title>
+<style>
+  body { margin: 0; padding: 24px; font: 14px/1.45 system-ui, sans-serif; background: #16151F; color: #F5EFE0; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  #status { color: #F0B44C; margin: 0 0 16px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: #0B0A10; padding: 16px; border-radius: 8px; font-size: 12px; }
+  button { font: inherit; padding: 10px 18px; border-radius: 999px; border: 0; background: #F0B44C; color: #16151F; font-weight: 600; cursor: pointer; }
+</style>
+</head>
+<body>
+<h1>Scene It track finder</h1>
+<p id="status">Loading…</p>
+<p><button id="go" hidden>Find tracks for all cards</button></p>
+<pre id="out"></pre>
+<script>
+// Looks up every card's song on Spotify with the login this browser already has
+// (from the player page) and lists the best matching track for each card.
+const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
+const SCOPES = 'user-modify-playback-state user-read-playback-state user-read-private';
+const $ = (id) => document.getElementById(id);
+const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+
+async function token() {
+  if (get('sceneit_scopes') !== SCOPES) return null;
+  if (get('sceneit_access') && Date.now() < Number(get('sceneit_expires') || 0)) return get('sceneit_access');
+  const refresh = get('sceneit_refresh');
+  if (!refresh) return null;
+  const res = await fetch('https://accounts.spotify.com/api/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: CLIENT_ID }),
+  });
+  if (!res.ok) return null;
+  const d = await res.json();
+  set('sceneit_access', d.access_token);
+  if (d.refresh_token) set('sceneit_refresh', d.refresh_token);
+  set('sceneit_expires', String(Date.now() + (d.expires_in - 60) * 1000));
+  return d.access_token;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function search(q) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const t = await token();
+    const res = await fetch('https://api.spotify.com/v1/search?type=track&limit=10&market=US&q=' + encodeURIComponent(q),
+      { headers: { Authorization: 'Bearer ' + t } });
+    if (res.status === 429) { await sleep((Number(res.headers.get('Retry-After')) || 2) * 1000); continue; }
+    if (!res.ok) throw new Error('search ' + res.status);
+    const d = await res.json();
+    return (d.tracks && d.tracks.items) || [];
+  }
+  throw new Error('search kept being rate-limited');
+}
+
+const norm = (s) => String(s || '').toLowerCase()
+  .replace(/\s+-\s+.*$/, '').replace(/\((?!.*(when i'm gone|you drive me|i've had|forget about me|baby please)).*?\)/g, ' ')
+  .replace(/[’']/g, "'").replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+const BAD = /karaoke|instrumental|tribute|in the style of|made famous|re-recorded|sped up|slowed|8-bit|lullaby|cover version|live at|live from|\(live|- live|piano version|acoustic/i;
+
+function pick(card, items) {
+  const want = norm(card.song);
+  const wantArtist = norm(card.artist || '');
+  const ok = items.filter((t) => !BAD.test(t.name + ' ' + t.album.name) && !(card.q && /karaoke/i.test(t.name)));
+  const nameOk = ok.filter((t) => { const n = norm(t.name); return n === want || n.startsWith(want) || want.startsWith(n); });
+  const both = nameOk.filter((t) => !wantArtist || t.artists.some((a) => norm(a.name).includes(wantArtist) || wantArtist.includes(norm(a.name))));
+  if (both.length) return { t: both[0], flag: '' };
+  if (nameOk.length) return { t: nameOk[0], flag: 'ARTIST?' };
+  return { t: items[0] || null, flag: 'NAME?' };
+}
+
+const fmt = (t) => t ? `${t.name} — ${t.artists.map((a) => a.name).join(', ')} — ${t.album.name} (${(t.album.release_date || '').slice(0, 4)}, ${t.album.album_type}) — ${t.id}` : '(nothing found)';
+
+async function run() {
+  $('go').hidden = true;
+  const cards = await (await fetch('cards.json?x=' + Date.now(), { cache: 'no-store' })).json();
+  const nos = Object.keys(cards).sort();
+  const out = [];
+  const results = {};
+  for (const no of nos) {
+    const c = cards[no];
+    $('status').textContent = `Looking up card ${no} of ${nos[nos.length - 1]}…`;
+    const queries = c.q ? [c.q, c.song] : [`track:"${c.song.replace(/"/g, '')}" artist:"${(c.artist || '').replace(/"/g, '')}"`, `${c.song} ${c.artist || ''}`];
+    let items = [];
+    for (const q of queries) {
+      try { items = items.concat(await search(q)); } catch (e) { out.push(`${no} ERROR ${e.message}`); }
+      if (items.length >= 5) break;
+      await sleep(120);
+    }
+    const seen = new Set(); items = items.filter((t) => !seen.has(t.id) && seen.add(t.id));
+    const p = pick(c, items);
+    results[no] = { id: p.t && p.t.id, flag: p.flag };
+    let line = `${no} | ${c.song} | ${fmt(p.t)}${p.flag ? ' | ' + p.flag : ''}`;
+    if (p.flag) line += '\n      also: ' + items.filter((t) => !p.t || t.id !== p.t.id).slice(0, 3).map(fmt).join('\n      also: ');
+    out.push(line);
+    $('out').textContent = out.join('\n');
+    await sleep(120);
+  }
+  $('status').textContent = 'Done. ' + Object.values(results).filter((r) => r.flag).length + ' cards flagged.';
+  $('out').textContent = out.join('\n') + '\n\nJSON ' + JSON.stringify(results);
+}
+
+(async () => {
+  if (!(await token())) {
+    $('status').textContent = 'Not connected. Open the player page in this browser, tap Connect Spotify, then come back.';
+    return;
+  }
+  $('status').textContent = 'Connected to Spotify.';
+  $('go').hidden = false;
+  $('go').onclick = run;
+})();
+</script>
+</body>
+</html>
