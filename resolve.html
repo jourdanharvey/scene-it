@@ -16,7 +16,8 @@
 <body>
 <h1>Scene It track finder</h1>
 <p id="status">Loading…</p>
-<p><button id="go" hidden>Find tracks for all cards</button></p>
+<p><button id="go" hidden>Find tracks for all cards</button> <button id="copy" hidden>Copy results</button></p>
+<p id="connect" hidden><a href="./" style="color:#F0B44C">Open the player to connect Spotify</a>, then come back to this page.</p>
 <pre id="out"></pre>
 <script>
 // Looks up every card's song on Spotify with the login this browser already has
@@ -101,13 +102,19 @@ async function run() {
     $('out').textContent = out.join('\n');
     await sleep(120);
   }
-  $('status').textContent = 'Done. ' + Object.values(results).filter((r) => r.flag).length + ' cards flagged.';
+  $('status').textContent = 'Done. ' + Object.values(results).filter((r) => r.flag).length + ' cards flagged. Tap Copy results and paste them into the chat.';
   $('out').textContent = out.join('\n') + '\n\nJSON ' + JSON.stringify(results);
+  $('copy').hidden = false;
+  $('copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('out').textContent); $('copy').textContent = 'Copied'; }
+    catch { const r = document.createRange(); r.selectNodeContents($('out')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); document.execCommand('copy'); $('copy').textContent = 'Copied'; }
+  };
 }
 
 (async () => {
   if (!(await token())) {
-    $('status').textContent = 'Not connected. Open the player page in this browser, tap Connect Spotify, then come back.';
+    $('status').textContent = 'Not connected to Spotify in this browser yet.';
+    $('connect').hidden = false;
     return;
   }
   $('status').textContent = 'Connected to Spotify.';
