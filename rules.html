@@ -88,7 +88,14 @@
   btn.onclick = () => {
     if (!armed) { armed = true; note.hidden = false; btn.textContent = 'Yes, end this game'; return; }
     try { localStorage.removeItem('sceneit_game_v1'); } catch {}
-    location.href = './';
+    const go = () => { location.href = './'; };
+    try {
+      const req = indexedDB.open('sceneit', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => { try { const tx = req.result.transaction('kv', 'readwrite'); tx.objectStore('kv').delete('sceneit_game_v1'); tx.oncomplete = go; tx.onerror = go; } catch { go(); } };
+      req.onerror = go;
+    } catch { go(); }
+    setTimeout(go, 1500);
   };
 }
 </script>

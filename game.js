@@ -4,7 +4,7 @@
 // right; lock in before a wrong spot wipes the cards from that turn.
 'use strict';
 {
-const VERSION = 'game v1';
+const VERSION = 'game v2';
 const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
 const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-modify-playback-state user-read-playback-state user-read-private';
@@ -149,10 +149,49 @@ const deck = new Map();
 let G = null;          // the saved game
 let connected = false;
 let setupNames = [];   // names typed on the setup screen
-let ui = { pos: 0 };   // where the mystery card sits while placing
+let ui = { pos: 0, view: null, endAsk: false, dropAsk: null };   // screen-only state
 
-function save() { if (G) store.set(SAVE_KEY, JSON.stringify(G)); }
-function loadSaved() { try { const g = JSON.parse(store.get(SAVE_KEY) || 'null'); return g && g.v === 1 ? g : null; } catch { return null; } }
+// The game is kept twice on the phone: in localStorage and in an IndexedDB database.
+// On start the newer copy wins, so a cleared or failed store doesn't lose a game.
+const idb = {
+  db: null,
+  open() {
+    if (this.db) return this.db;
+    this.db = new Promise((res) => {
+      try {
+        const r = indexedDB.open('sceneit', 1);
+        r.onupgradeneeded = () => r.result.createObjectStore('kv');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => res(null);
+      } catch { res(null); }
+    });
+    return this.db;
+  },
+  async run(mode, fn) {
+    const db = await this.open(); if (!db) return null;
+    return new Promise((res) => {
+      try { const tx = db.transaction('kv', mode); const req = fn(tx.objectStore('kv')); tx.oncomplete = () => res(req && req.result); tx.onerror = () => res(null); }
+      catch { res(null); }
+    });
+  },
+  get(k) { return this.run('readonly', (st) => st.get(k)); },
+  set(k, v) { return this.run('readwrite', (st) => st.put(v, k)); },
+  del(k) { return this.run('readwrite', (st) => st.delete(k)); },
+};
+function save() {
+  if (!G) return;
+  G.savedAt = Date.now();
+  const text = JSON.stringify(G);
+  store.set(SAVE_KEY, text);
+  idb.set(SAVE_KEY, text);
+}
+function clearSave() { store.del(SAVE_KEY); idb.del(SAVE_KEY); }
+function parseGame(text) { try { const g = JSON.parse(text || 'null'); return g && g.v === 1 ? g : null; } catch { return null; } }
+async function loadSaved() {
+  const a = parseGame(store.get(SAVE_KEY)), b = parseGame(await idb.get(SAVE_KEY));
+  if (a && b) return (b.savedAt || 0) > (a.savedAt || 0) ? b : a;
+  return a || b;
+}
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 function playedSet() { try { return new Set(JSON.parse(store.get(PLAYED_KEY) || '[]')); } catch { return new Set(); } }
 function markPlayed(no) { const s = playedSet(); s.add(no); if (s.size >= deck.size) s.clear(); store.set(PLAYED_KEY, JSON.stringify([...s])); }
@@ -175,7 +214,7 @@ function draw() {
   return no;
 }
 function nextSong() {
-  G.cur = draw(); G.songs += 1; G.phase = 'turn'; G.started = false; G.result = null; G.guess = null;
+  G.cur = draw(); G.songs += 1; G.phase = 'turn'; G.started = false; G.result = null; G.guess = null; G.pos = null;
   if (G.cur == null) endGame();
 }
 const me = () => G.players[G.turn];
@@ -211,6 +250,10 @@ function endGame() { stopMusic(); G.over = true; G.phase = 'over'; save(); }
 
 // ---------------- screens ----------------
 const helpLink = '<a class="help" href="rules.html" aria-label="How to play">?</a>';
+const homeBtn = '<button class="help" id="home" aria-label="Home: players and game">' +
+  '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5.5 9.5V20h13V9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+const backBtn = (id, label) => `<button class="help" id="${id}" aria-label="${label}">` +
+  '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
 const recordSvg = (spin) => `<svg class="record${spin ? ' spin' : ''}" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#0B0A10"/><circle cx="100" cy="100" r="84" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="72" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="60" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="38" fill="#F0B44C"/><path d="M100 66 a34 34 0 0 1 30 18" fill="none" stroke="#16151F" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="5" fill="#0B0A10"/></svg>`;
 const arrow = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 function chips() {
@@ -254,7 +297,7 @@ function screenTurn() {
   const main = !G.started
     ? `<button class="big" id="play">${atRisk ? 'Play the next song' : 'Play the song'}</button>`
     : `<div class="row"><button class="ghost" id="pause">${audio.paused ? 'Resume' : 'Pause'}</button><button class="ghost" id="replay">Replay</button></div><button class="big" id="place">Place it</button>`;
-  return `<div class="top"><span class="bebas" style="font-size:24px;color:var(--amber)">Round ${G.round}</span><span class="small">Song ${G.songs}</span>${helpLink}</div>
+  return `<div class="top">${homeBtn}<span class="bebas" style="font-size:22px;color:var(--amber);text-align:center">Round ${G.round} · Song ${G.songs}</span>${helpLink}</div>
   ${chips()}${final}
   <div style="display:flex;flex-direction:column;align-items:center;gap:8px">
     <p class="small" style="font-size:15px">${G.started ? 'Your turn' : 'Pass the phone to'}</p>
@@ -276,7 +319,7 @@ function screenPlace() {
   const myst = `<div class="mystery" id="myst" role="group" aria-label="This song"><svg width="18" height="24" viewBox="0 0 18 24" aria-hidden="true"><g fill="#16151F"><circle cx="5" cy="5" r="2"/><circle cx="13" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="13" cy="19" r="2"/></g></svg><div class="lbl"><b>This song</b><span>Drag, or use the arrows</span></div><button class="arrow" id="up" aria-label="Move earlier">${arrow('M6 15l6-6 6 6')}</button><button class="arrow" id="down" aria-label="Move later">${arrow('M6 9l6 6 6-6')}</button></div>`;
   rows.splice(ui.pos, 0, myst);
   const atRisk = G.pending.length;
-  return `<div class="top"><span class="brand">${esc(me().name)}'s timeline</span>${helpLink}</div>
+  return `<div class="top">${backBtn('back', 'Back to the song')}<span class="brand" style="text-align:center">${esc(me().name)}'s timeline</span>${helpLink}</div>
   ${atRisk ? `<p style="font-size:13px;font-weight:600;color:var(--amber)">${atRisk} card${atRisk > 1 ? 's' : ''} at risk</p>` : ''}
   <h1 style="font-size:17px;font-weight:600;line-height:1.35">Slide the song to where its movie's year falls</h1>
   <div class="tl" id="tl"><p class="small">Oldest</p>${rows.join('')}<p class="small">Newest</p></div>
@@ -300,7 +343,7 @@ function screenReveal() {
     if (G.pending.length) lost = `<div class="plist"><p style="font-size:14px;font-weight:600">Lost from this turn</p>${G.pending.map((no) => `<div class="lost"><span class="bebas" style="font-size:22px">${year(no)}</span><span>${esc(deck.get(no).movie)}</span></div>`).join('')}<p class="small">Points for naming movies stay.</p></div>`;
     actions = `<button class="big" id="pass" ${chosen ? '' : 'disabled'}>Pass to ${esc(next)}</button>`;
   }
-  return `<div class="top"><span class="brand">${esc(me().name)}'s turn</span>${helpLink}</div>
+  return `<div class="top">${homeBtn}<span class="brand" style="text-align:center">${esc(me().name)}'s turn</span>${helpLink}</div>
   ${banner}${answerCard(G.cur)}
   <div class="plist"><p style="font-size:14px;font-weight:600">Did ${esc(me().name)} name the movie?</p><div class="seg">${seg}</div></div>
   ${lost}
@@ -310,7 +353,7 @@ function screenReveal() {
 function screenOver() {
   const ranked = G.players.map((p) => p).sort((a, b) => b.pts - a.pts || b.locked.length - a.locked.length);
   const w = ranked[0], trig = G.players.find((p) => p.locked.length >= WIN_AT);
-  return `<div class="top"><span class="brand" style="color:var(--amber)">Brooke's Scene It</span>${helpLink}</div>
+  return `<div class="top">${homeBtn}<span class="brand" style="color:var(--amber);text-align:center">Brooke's Scene It</span>${helpLink}</div>
   <div style="display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center">
     <p class="small">${trig ? `${esc(trig.name)} locked in ${WIN_AT} cards. Round finished.` : 'Out of songs.'}</p>
     <p class="bebas" style="font-size:24px;color:var(--amber);margin-top:10px">Winner</p>
@@ -322,10 +365,40 @@ function screenOver() {
   <div class="push"><button class="big" id="again">Play again</button><button class="ghost" id="newplayers">New players</button></div>`;
 }
 
+function screenHome() {
+  const live = !G.over;
+  return `<div class="top">${backBtn('resumeTop', 'Back to the game')}<span class="brand" style="text-align:center">Players</span>${helpLink}</div>
+  <p class="small" style="text-align:center">${live ? `Round ${G.round} · Song ${G.songs} · ${esc(me().name)}'s turn` : 'Game over'}</p>
+  <div class="plist">
+    ${G.players.map((p, i) => `<div class="pl"><b>${esc(p.name)}</b><span class="small">${p.pts} pts · ${p.locked.length} locked</span>${live && i !== G.turn && G.players.length > 1
+      ? `<button class="x" data-drop="${i}" aria-label="Remove ${esc(p.name)}">×</button>` : '<span style="width:44px"></span>'}</div>`).join('')}
+    ${ui.dropAsk != null ? `<div class="box"><p>Remove ${esc(G.players[ui.dropAsk].name)}? Their points and timeline go too.</p><div class="row" style="margin-top:8px"><button class="ghost" id="dropNo">Keep</button><button class="ghost" id="dropYes" style="border-color:#5A3A42;color:#FFC2CC">Remove</button></div></div>` : ''}
+    ${live ? `<form id="join" class="row" style="gap:8px"><label for="joinName" hidden>New player's name</label><input type="text" id="joinName" placeholder="Add a player" autocomplete="off" maxlength="16" enterkeyhint="done"><button class="ghost" style="flex:none;width:auto;padding:0 20px;border-radius:14px;min-height:52px">Add</button></form>
+    <p class="small">New players join at the end of the turn order with one starting movie and 0 points.</p>` : ''}
+  </div>
+  <div class="push">
+    <button class="big" id="resume">${live ? 'Back to the game' : 'See the scores'}</button>
+    <button class="ghost" id="newgame" style="${ui.endAsk ? 'border-color:#5A3A42;color:#FFC2CC' : ''}">${ui.endAsk ? 'Yes, end this game' : 'End game and start a new one'}</button>
+    ${ui.endAsk ? '<p class="small" style="text-align:center">Tap again to end it. Scores will be lost.</p>' : ''}
+  </div>`;
+}
+
 // ---------------- render and wiring ----------------
 const $ = (id) => document.getElementById(id);
 function on(id, fn) { const el = $(id); if (el) el.onclick = fn; }
 function render() {
+  if (G && ui.view === 'home') {
+    app.innerHTML = screenHome();
+    const back = () => { ui.view = null; ui.endAsk = false; ui.dropAsk = null; render(); window.scrollTo(0, 0); };
+    on('resume', back); on('resumeTop', back);
+    app.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => { ui.dropAsk = +b.dataset.drop; render(); }; });
+    on('dropNo', () => { ui.dropAsk = null; render(); });
+    on('dropYes', () => { const i = ui.dropAsk; ui.dropAsk = null; if (i != null && i !== G.turn && G.players.length > 1) { G.players.splice(i, 1); if (i < G.turn) G.turn -= 1; save(); } render(); });
+    const join = $('join');
+    if (join) join.onsubmit = (e) => { e.preventDefault(); const v = $('joinName').value.trim(); if (v && G.players.length < 8) { G.players.push({ name: v, pts: 0, locked: [draw()].filter((n) => n != null) }); save(); } render(); };
+    on('newgame', () => { if (!ui.endAsk) { ui.endAsk = true; render(); return; } stopMusic(); setupNames = G.players.map((p) => p.name); G = null; clearSave(); ui.view = null; ui.endAsk = false; render(); });
+    return;
+  }
   if (!G || G.phase === 'setup') {
     app.innerHTML = screenSetup();
     on('connect', startLogin);
@@ -335,23 +408,23 @@ function render() {
     return;
   }
   if (G.phase === 'over') {
-    app.innerHTML = screenOver();
+    app.innerHTML = screenOver(); wireHome();
     on('again', () => { newGame(G.players.map((p) => p.name)); render(); });
-    on('newplayers', () => { setupNames = G.players.map((p) => p.name); G = null; store.del(SAVE_KEY); render(); });
+    on('newplayers', () => { setupNames = G.players.map((p) => p.name); G = null; clearSave(); render(); });
     return;
   }
   if (G.phase === 'turn') {
-    app.innerHTML = screenTurn();
+    app.innerHTML = screenTurn(); wireHome();
     on('play', () => { G.started = true; save(); playCurrent(); });
     on('pause', togglePause);
     on('replay', playCurrent);
     on('wake', () => { audio.needWake = true; location.href = 'spotify:'; });
-    on('place', () => { G.phase = 'place'; ui.pos = timeline(me(), true).length; save(); render(); window.scrollTo(0, 0); });
+    on('place', () => { G.phase = 'place'; if (G.pos == null) G.pos = timeline(me(), true).length; ui.pos = G.pos; save(); render(); window.scrollTo(0, 0); });
     return;
   }
   if (G.phase === 'place') { app.innerHTML = screenPlace(); wirePlace(); return; }
   if (G.phase === 'reveal') {
-    app.innerHTML = screenReveal();
+    app.innerHTML = screenReveal(); wireHome();
     app.querySelectorAll('[data-guess]').forEach((b) => { b.onclick = () => { G.guess = +b.dataset.guess; save(); render(); }; });
     on('more', () => { commitGuess(); G.pending.push(G.cur); nextSong(); G.started = true; save(); render(); playCurrent(); window.scrollTo(0, 0); });
     on('bank', () => { commitGuess(); G.pending.push(G.cur); lockIn(); passTurn(); save(); render(); window.scrollTo(0, 0); });
@@ -359,13 +432,15 @@ function render() {
   }
 }
 
+function wireHome() { on('home', () => { ui.view = 'home'; render(); window.scrollTo(0, 0); }); }
 function wirePlace() {
+  on('back', () => { G.phase = 'turn'; save(); render(); window.scrollTo(0, 0); });
   const tl = $('tl'), myst = $('myst');
   const cards = () => [...tl.querySelectorAll('[data-card]')];
   const move = (pos) => {
     const cs = cards(); pos = Math.max(0, Math.min(pos, cs.length));
     if (pos === ui.pos) return;
-    ui.pos = pos;
+    ui.pos = pos; G.pos = pos; save();
     tl.insertBefore(myst, cs[pos] || tl.lastElementChild);
     $('up').disabled = pos === 0; $('down').disabled = pos === cs.length;
   };
@@ -410,8 +485,11 @@ async function main() {
   } catch { app.innerHTML = '<p>Couldn’t load the songs. Check the connection and reload.</p>'; return; }
   connected = !!(await accessToken());
   try { setupNames = JSON.parse(store.get('sceneit_names') || '[]'); } catch { setupNames = []; }
-  G = loadSaved();
+  G = await loadSaved();
+  try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch {}
+  if (G) save();
   if (G && G.phase === 'turn') G.started = false; // after a reload, start the song again with a tap
+  if (G && G.pos != null) ui.pos = G.pos;
   render();
 }
 main();

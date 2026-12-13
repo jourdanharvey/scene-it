@@ -27,8 +27,9 @@
   button:disabled { opacity: .4; cursor: default; }
   button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--cream); outline-offset: 2px; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+  .top > span { flex: 1; min-width: 0; }
   .brand { font-family: Fraunces, serif; font-style: italic; font-weight: 600; font-size: 21px; }
-  .help { width: 44px; height: 44px; border-radius: 50%; border: 1.5px solid var(--line); color: var(--cream); display: grid; place-items: center;
+  .help { width: 44px; height: 44px; padding: 0; border-radius: 50%; border: 1.5px solid var(--line); color: var(--cream); background: transparent; display: grid; place-items: center;
     text-decoration: none; font-weight: 700; font-size: 19px; flex: none; }
   .small { font-size: 13px; color: var(--muted); }
   .big { width: 100%; min-height: 58px; border: 0; border-radius: 999px; background: var(--amber); color: var(--ink); font-weight: 700; font-size: 18px; }
@@ -87,6 +88,6 @@
 </head>
 <body>
 <main id="app"><p class="small">Loading…</p></main>
-<script src="game.js?v=1"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>
