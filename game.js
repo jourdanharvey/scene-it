@@ -4,7 +4,7 @@
 // right; lock in before a wrong spot wipes the cards from that turn.
 'use strict';
 {
-const VERSION = 'game v3';
+const VERSION = 'game v4';
 const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
 const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-modify-playback-state user-read-playback-state user-read-private';
@@ -246,6 +246,19 @@ function passTurn() {
   if (G.turn === 0) { if (G.finalRound) { endGame(); return; } G.round += 1; }
   nextSong();
 }
+// ---------------- undo: one step back after a turn's result is scored ----------------
+function remember(label) { const snap = { ...G }; delete snap.undo; G.undo = { label, snap: JSON.stringify(snap) }; }
+function scoreWord() { return G.guess === 2 ? '+2 pts' : G.guess === 1 ? '+1 pt' : 'missed the movie'; }
+function undoLast() {
+  if (!G || !G.undo) return;
+  stopMusic(); audio.status = ''; audio.needWake = false;
+  G = JSON.parse(G.undo.snap); G.undo = null; ui.pos = G.pos == null ? 0 : G.pos; ui.view = null;
+  save(); render(); window.scrollTo(0, 0);
+}
+function undoBar() {
+  if (!G.undo) return '';
+  return `<div class="undo" role="status"><span>${esc(G.undo.label)}</span><button id="undo">Undo</button></div>`;
+}
 function endGame() { stopMusic(); G.over = true; G.phase = 'over'; save(); }
 
 // ---------------- text size (Smaller / Standard / Larger) ----------------
@@ -314,7 +327,7 @@ function screenTurn() {
     ? `<button class="big" id="play">${atRisk ? 'Play the next song' : 'Play the song'}</button>`
     : `<div class="row"><button class="ghost" id="pause">${audio.paused ? 'Resume' : 'Pause'}</button><button class="ghost" id="replay">Replay</button></div><button class="big" id="place">Place it</button>`;
   return `<div class="top">${homeBtn}<span class="bebas" style="font-size:1.375rem;color:var(--amber);text-align:center">Round ${G.round} · Song ${G.songs}</span>${helpLink}</div>
-  <div class="cols"><div class="col">${chips()}${final}
+  <div class="cols"><div class="col">${undoBar()}${chips()}${final}
   <div style="display:flex;flex-direction:column;align-items:center;gap:0.5rem">
     <p class="small" style="font-size:0.9375rem">${G.started ? 'Your turn' : 'Pass the phone to'}</p>
     <h1 style="font-family:Fraunces,serif;font-style:italic;font-weight:600;font-size:2.5rem;line-height:1.05">${esc(p.name)}</h1>
@@ -370,7 +383,7 @@ function screenOver() {
   const ranked = G.players.map((p) => p).sort((a, b) => b.pts - a.pts || b.locked.length - a.locked.length);
   const w = ranked[0], trig = G.players.find((p) => p.locked.length >= WIN_AT);
   return `<div class="top">${homeBtn}<span class="brand" style="color:var(--amber);text-align:center">Brooke's Scene It</span>${helpLink}</div>
-  <div class="cols"><div class="col"><div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;text-align:center">
+  <div class="cols"><div class="col">${undoBar()}<div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;text-align:center">
     <p class="small">${trig ? `${esc(trig.name)} locked in ${WIN_AT} cards. Round finished.` : 'Out of songs.'}</p>
     <p class="bebas" style="font-size:1.5rem;color:var(--amber);margin-top:0.625rem">Winner</p>
     <h1 style="font-family:Fraunces,serif;font-style:italic;font-weight:600;font-size:3.25rem;line-height:1.05">${esc(w.name)}</h1>
@@ -409,9 +422,9 @@ function render() {
     on('resume', back); on('resumeTop', back);
     app.querySelectorAll('[data-drop]').forEach((b) => { b.onclick = () => { ui.dropAsk = +b.dataset.drop; render(); }; });
     on('dropNo', () => { ui.dropAsk = null; render(); });
-    on('dropYes', () => { const i = ui.dropAsk; ui.dropAsk = null; if (i != null && i !== G.turn && G.players.length > 1) { G.players.splice(i, 1); if (i < G.turn) G.turn -= 1; save(); } render(); });
+    on('dropYes', () => { const i = ui.dropAsk; ui.dropAsk = null; if (i != null && i !== G.turn && G.players.length > 1) { G.players.splice(i, 1); if (i < G.turn) G.turn -= 1; G.undo = null; save(); } render(); });
     const join = $('join');
-    if (join) join.onsubmit = (e) => { e.preventDefault(); const v = $('joinName').value.trim(); if (v && G.players.length < 8) { G.players.push({ name: v, pts: 0, locked: [draw()].filter((n) => n != null) }); save(); } render(); };
+    if (join) join.onsubmit = (e) => { e.preventDefault(); const v = $('joinName').value.trim(); if (v && G.players.length < 8) { G.players.push({ name: v, pts: 0, locked: [draw()].filter((n) => n != null) }); G.undo = null; save(); } render(); };
     on('newgame', () => { if (!ui.endAsk) { ui.endAsk = true; render(); return; } stopMusic(); setupNames = G.players.map((p) => p.name); G = null; clearSave(); ui.view = null; ui.endAsk = false; render(); });
     return;
   }
@@ -424,27 +437,27 @@ function render() {
     return;
   }
   if (G.phase === 'over') {
-    app.innerHTML = screenOver(); wireHome();
+    app.innerHTML = screenOver(); wireHome(); on('undo', undoLast);
     on('again', () => { newGame(G.players.map((p) => p.name)); render(); });
     on('newplayers', () => { setupNames = G.players.map((p) => p.name); G = null; clearSave(); render(); });
     return;
   }
   if (G.phase === 'turn') {
-    app.innerHTML = screenTurn(); wireHome();
+    app.innerHTML = screenTurn(); wireHome(); on('undo', undoLast);
     on('play', () => { G.started = true; save(); playCurrent(); });
     on('pause', togglePause);
     on('replay', playCurrent);
     on('wake', () => { audio.needWake = true; location.href = 'spotify:'; });
-    on('place', () => { G.phase = 'place'; if (G.pos == null) G.pos = timeline(me(), true).length; ui.pos = G.pos; save(); render(); window.scrollTo(0, 0); });
+    on('place', () => { G.undo = null; G.phase = 'place'; if (G.pos == null) G.pos = timeline(me(), true).length; ui.pos = G.pos; save(); render(); window.scrollTo(0, 0); });
     return;
   }
   if (G.phase === 'place') { app.innerHTML = screenPlace(); wirePlace(); return; }
   if (G.phase === 'reveal') {
     app.innerHTML = screenReveal(); wireHome();
     app.querySelectorAll('[data-guess]').forEach((b) => { b.onclick = () => { G.guess = +b.dataset.guess; save(); render(); }; });
-    on('more', () => { commitGuess(); G.pending.push(G.cur); nextSong(); G.started = true; save(); render(); playCurrent(); window.scrollTo(0, 0); });
-    on('bank', () => { commitGuess(); G.pending.push(G.cur); lockIn(); passTurn(); save(); render(); window.scrollTo(0, 0); });
-    on('pass', () => { commitGuess(); G.pending = []; passTurn(); save(); render(); window.scrollTo(0, 0); });
+    on('more', () => { remember(`${me().name}: ${scoreWord()}, kept going`); commitGuess(); G.pending.push(G.cur); nextSong(); G.started = true; save(); render(); playCurrent(); window.scrollTo(0, 0); });
+    on('bank', () => { const n = G.pending.length + 1; remember(`${me().name}: ${scoreWord()}, locked in ${n} card${n > 1 ? 's' : ''}`); commitGuess(); G.pending.push(G.cur); lockIn(); passTurn(); save(); render(); window.scrollTo(0, 0); });
+    on('pass', () => { remember(`${me().name}: ${scoreWord()}, wrong spot`); commitGuess(); G.pending = []; passTurn(); save(); render(); window.scrollTo(0, 0); });
   }
 }
 
