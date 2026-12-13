@@ -4,7 +4,7 @@
 // right; lock in before a wrong spot wipes the cards from that turn.
 'use strict';
 {
-const VERSION = 'game v4';
+const VERSION = 'game v5';
 const CLIENT_ID = '68a0c848fed9448a86954d03a3e7c95c';
 const REDIRECT_URI = location.origin + location.pathname.replace(/index\.html$/, '');
 const SCOPES = 'user-modify-playback-state user-read-playback-state user-read-private';
@@ -12,14 +12,6 @@ const API = 'https://api.spotify.com/v1';
 const WIN_AT = 10;
 const SAVE_KEY = 'sceneit_game_v1';
 const PLAYED_KEY = 'sceneit_played_v1';
-const CAT = {
-  '90s favourite': ['#F7D6E5', '#9C1A57', '#C9A3B5', '#4A3F47'],
-  '2000s favourite': ['#FBE3C4', '#8F420A', '#D9B48A', '#4D4033'],
-  '2010s favourite': ['#E4DDF7', '#53389E', '#B6A8DB', '#433D57'],
-  'Holiday': ['#D3EBD5', '#1D6436', '#9FC4A4', '#3E4A40'],
-  'Popular classic': ['#D2E2F6', '#1E4C94', '#9DB5D6', '#3E4656'],
-};
-
 const app = document.getElementById('app');
 const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -257,7 +249,7 @@ function undoLast() {
 }
 function undoBar() {
   if (!G.undo) return '';
-  return `<div class="undo" role="status"><span>${esc(G.undo.label)}</span><button id="undo">Undo</button></div>`;
+  return `<div class="undo" role="status"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" fill="none" stroke="#F29303" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>${esc(G.undo.label)}</span><button id="undo">Undo</button></div>`;
 }
 function endGame() { stopMusic(); G.over = true; G.phase = 'over'; save(); }
 
@@ -265,7 +257,7 @@ function endGame() { stopMusic(); G.over = true; G.phase = 'over'; save(); }
 function sizeControl() {
   const cur = document.documentElement.dataset.size || 'standard';
   const opt = [['small', 'Smaller'], ['standard', 'Standard'], ['large', 'Larger']];
-  return `<div class="sizes" role="group" aria-label="Text size"><span class="small">Text size</span>${opt.map(([v, l]) => `<button data-size="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div>`;
+  return `<div class="sizes" role="group" aria-label="Text size"><span>Text size</span><div class="opts">${opt.map(([v, l]) => `<button data-size="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div>`;
 }
 function wireSize() {
   app.querySelectorAll('[data-size]').forEach((b) => { b.onclick = () => {
@@ -277,67 +269,80 @@ function wireSize() {
 }
 
 // ---------------- screens ----------------
+// Colours have one job each: dark = go, red = risk or loss, pink = this turn's cards,
+// teal = right answer, orange = the song card and small highlights.
+const icon = (d, w = 1.8) => `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const helpLink = '<a class="help" href="rules.html" aria-label="How to play">?</a>';
-const homeBtn = '<button class="help" id="home" aria-label="Home: players and game">' +
-  '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7M5.5 9.5V20h13V9.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-const backBtn = (id, label) => `<button class="help" id="${id}" aria-label="${label}">` +
-  '<svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
-const recordSvg = (spin) => `<svg class="record${spin ? ' spin' : ''}" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="96" fill="#0B0A10"/><circle cx="100" cy="100" r="84" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="72" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="60" fill="none" stroke="#24222F" stroke-width="2"/><circle cx="100" cy="100" r="38" fill="#F0B44C"/><path d="M100 66 a34 34 0 0 1 30 18" fill="none" stroke="#16151F" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="5" fill="#0B0A10"/></svg>`;
-const arrow = (d) => `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-function chips() {
-  return `<div class="chips">${G.players.map((p, i) => `<div class="chip${i === G.turn ? ' now' : ''}"><b>${esc(p.name)}</b><span>${p.pts}</span><i>${p.locked.length} locked</i></div>`).join('')}</div>`;
+const homeBtn = `<button class="help" id="home" aria-label="Home: players and game">${icon('M3 11l9-7 9 7M5.5 9.5V20h13V9.5', 1.7)}</button>`;
+const backBtn = (id, label) => `<button class="help" id="${id}" aria-label="${label}">${icon('M15 5l-7 7 7 7')}</button>`;
+const ORN = '<svg class="orn" viewBox="0 0 90 10" aria-hidden="true"><path d="M0 5h37M53 5h37" stroke="#D9CBBB" stroke-width="1.5"/><path d="M45 1l4 4-4 4-4-4z" fill="#F29303"/></svg>';
+const WARN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+const GRIP = '<svg width="14" height="22" viewBox="0 0 18 24" aria-hidden="true"><g fill="#2B2220"><circle cx="5" cy="5" r="2"/><circle cx="13" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="13" cy="19" r="2"/></g></svg>';
+const top = (left, title, sub, right = helpLink) => `<div class="top">${left}<div class="ttl"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</div>${right}</div>`;
+const riskLine = (n) => n ? `<p class="risk">${WARN}${n} card${n > 1 ? 's' : ''} at risk</p>` : '';
+const catLabel = (cat) => esc(cat).toUpperCase().replace(/(\d)S\b/g, '$1s');
+function scores() {
+  return `<div class="scores">${G.players.map((p, i) => `<div><b>${esc(p.name)}</b><span class="n">${p.pts}</span><i>${p.locked.length} locked</i>${i === G.turn ? '<span class="tag">NOW</span>' : '<span class="notag"></span>'}</div>`).join('')}</div>`;
 }
 function statusBlock() {
   if (!audio.status) return '';
-  return `<div class="box status" role="status"><p style="font-weight:600">${esc(audio.status)}</p>${audio.hint ? `<p class="small">${esc(audio.hint)}</p>` : ''}</div>`;
+  return `<div class="status" role="status"><p style="font-weight:700">${esc(audio.status)}</p>${audio.hint ? `<p class="small body">${esc(audio.hint)}</p>` : ''}</div>`;
 }
+const wakeBtn = () => audio.needWake ? '<button class="btn" id="wake">Wake Spotify</button>' : '';
 function answerCard(no) {
-  const c = deck.get(no), [bg, acc, rule, soft] = CAT[c.cat] || CAT['Popular classic'];
-  return `<div class="answer" style="background:${bg}">
-    <p class="cat" style="color:${acc}">${esc(c.cat)}</p>
-    <h2>${esc(c.movie)}</h2>
-    <div style="display:flex;align-items:center;gap:0.625rem"><span class="yr" style="color:${acc}">${c.year}</span><span class="pts" style="color:${bg}">2 PTS</span></div>
-    <div class="rule" style="border-color:${rule}">
-      <p style="font-weight:700;font-size:0.9375rem">${esc(c.song)}</p>
-      <p style="font-size:0.8125rem;color:${soft}">${esc(c.artist)}</p>
-      ${c.others.length ? `<p style="margin-top:0.5rem;font-size:0.6875rem;font-weight:700;letter-spacing:.1em;color:${acc}">ALSO COUNTS · 1 PT</p><p style="font-size:0.8125rem">${c.others.map(esc).join(' · ')}</p>` : ''}
-    </div></div>`;
+  const c = deck.get(no);
+  return `<div class="answer"><p class="label">${catLabel(c.cat)} · 2 PTS</p><h2>${esc(c.movie)}</h2><p class="yr">${c.year}</p>${ORN}
+    <p class="song">${esc(c.song)}</p><p class="by">${esc(c.artist)}</p>
+    ${c.others.length ? `<p class="also">Also counts, 1 pt: <i>${c.others.map(esc).join(', ')}</i></p>` : ''}</div>`;
 }
 
 function screenSetup() {
   const canStart = setupNames.length >= 1 && connected;
-  return `<div class="top"><span class="brand" style="color:var(--amber)">Brooke's</span>${helpLink}</div>
-  <div class="cols"><div class="col"><h1 class="bebas" style="font-size:3.75rem;line-height:1;text-align:center;margin-top:-0.375rem">Scene It</h1>
-  ${connected ? '' : `<div class="box"><p style="font-weight:600">Connect Spotify first</p><p class="small">Once per phone. Needs Spotify Premium and the Spotify app.</p><button class="big" id="connect" style="margin-top:0.5rem">Connect Spotify</button></div>`}
-  <div class="plist">
-    <h2 style="font-size:1.0625rem">Who's playing?</h2>
-    ${setupNames.map((n, i) => `<div class="pl"><b>${esc(n)}</b><button class="x" data-rm="${i}" aria-label="Remove ${esc(n)}">×</button></div>`).join('')}
-    <form id="add" class="row" style="gap:0.5rem"><label for="name" class="small" hidden>Player name</label><input type="text" id="name" placeholder="Add a player" autocomplete="off" maxlength="16" enterkeyhint="done"><button class="ghost" style="flex:none;width:auto;padding:0 1.25rem;border-radius:0.875rem;min-height:3.25rem">Add</button></form>
-  </div>
-  </div><div class="col"><div class="box"><p style="font-size:0.8125rem;font-weight:600;color:var(--amber)">On your turn</p><p style="font-size:0.875rem">Name the movie, slide the song into your timeline, then keep going or lock in. A wrong spot loses that turn's cards.</p></div>
-  ${sizeControl()}
-  <div class="push"><button class="big" id="start" ${canStart ? '' : 'disabled'}>Start game</button>
-  <p class="small" style="text-align:center">${deck.size} songs · ${connected ? 'Spotify connected' : 'Spotify not connected'} · first to ${WIN_AT} locked ends it · ${VERSION}</p></div></div></div>`;
+  return `<div class="cols"><div class="col"><div class="panel">
+    <div class="top" style="align-items:flex-start"><span class="gap44"></span>
+      <div class="ttl" style="display:flex;flex-direction:column;align-items:center;gap:0.125rem;padding-top:0.375rem">
+        <p class="it" style="font-size:1.75rem;line-height:1.1">Brooke's</p>
+        <h1 class="serif" style="font-weight:500;font-size:min(3.5rem, 14vw);line-height:1;white-space:nowrap">Scene It</h1>${ORN}
+        <p class="body" style="font-size:0.875rem;margin-top:0.25rem">A movie song game</p>
+      </div>${helpLink}</div>
+    ${statusBlock()}
+    ${connected ? '' : `<div class="status"><p style="font-weight:700">Connect Spotify first</p><p class="small body">Once per phone. Needs Spotify Premium and the Spotify app.</p><button class="btn" id="connect" style="margin-top:0.375rem">Connect Spotify</button></div>`}
+    <div class="divide"><h2 class="it" style="font-weight:500;font-size:1.375rem">Who's playing?</h2>
+      ${setupNames.length ? `<div class="plist">${setupNames.map((n, i) => `<div class="pl"><b>${esc(n)}</b><button class="x" data-rm="${i}" aria-label="Remove ${esc(n)}">×</button></div>`).join('')}</div>` : ''}
+      <form id="add" class="addrow"><label for="name" hidden>Player name</label><input type="text" id="name" placeholder="Add a player" autocomplete="off" maxlength="16" enterkeyhint="done"><button>Add</button></form>
+    </div>
+  </div></div><div class="col"><div class="panel">
+    <p class="lead">On your turn</p>
+    <p class="body" style="font-size:0.9375rem">Name the movie, slide the song into your timeline, then keep going or lock in. A wrong spot loses that turn's cards.</p>
+    ${sizeControl()}
+    <p class="small" style="text-align:center">${deck.size} songs · ${connected ? 'Spotify connected' : 'Spotify not connected'} · first to ${WIN_AT} cards · ${VERSION}</p>
+  </div><div class="push"><button class="btn" id="start" ${canStart ? '' : 'disabled'}>Start game</button></div></div></div>`;
 }
 
 function screenTurn() {
   const p = me(), atRisk = G.pending.length;
-  const final = G.finalRound ? '<p class="small" style="color:var(--amber);text-align:center;font-weight:600">Final round</p>' : '';
-  const main = !G.started
-    ? `<button class="big" id="play">${atRisk ? 'Play the next song' : 'Play the song'}</button>`
-    : `<div class="row"><button class="ghost" id="pause">${audio.paused ? 'Resume' : 'Pause'}</button><button class="ghost" id="replay">Replay</button></div><button class="big" id="place">Place it</button>`;
-  return `<div class="top">${homeBtn}<span class="bebas" style="font-size:1.375rem;color:var(--amber);text-align:center">Round ${G.round} · Song ${G.songs}</span>${helpLink}</div>
-  <div class="cols"><div class="col">${undoBar()}${chips()}${final}
-  <div style="display:flex;flex-direction:column;align-items:center;gap:0.5rem">
-    <p class="small" style="font-size:0.9375rem">${G.started ? 'Your turn' : 'Pass the phone to'}</p>
-    <h1 style="font-family:Fraunces,serif;font-style:italic;font-weight:600;font-size:2.5rem;line-height:1.05">${esc(p.name)}</h1>
-    ${atRisk ? `<p style="font-size:0.8125rem;font-weight:600;color:var(--amber)">On a streak: ${atRisk} card${atRisk > 1 ? 's' : ''} at risk</p>` : ''}
-  </div>
-  ${recordSvg(audio.playing && !audio.paused)}
-  </div><div class="col">${statusBlock()}
-  ${audio.needWake ? '<button class="big" id="wake">Wake Spotify</button>' : ''}
-  <ol style="margin:0;padding:0 0 0 1.375rem;display:flex;flex-direction:column;gap:0.375rem;color:var(--cream)"><li>Say your movie guess out loud.</li><li>Slide the song into your timeline by the movie's year.</li></ol>
-  <div class="push">${main}</div></div></div>`;
+  const head = top(homeBtn, `Round ${G.round}`, `Song ${G.songs}`);
+  const final = G.finalRound ? '<p class="final">Final round</p>' : '';
+  if (!G.started) {
+    return `${undoBar()}<div class="cols"><div class="col"><div class="spacer"></div><div class="panel">${head}${final}
+      <div class="center" style="display:flex;flex-direction:column;gap:0.25rem;padding:0.375rem 0 0.25rem">
+        <p class="lead">${atRisk ? 'Still your turn' : 'Pass the phone to'}</p><h1 class="name">${esc(p.name)}</h1>${ORN}${riskLine(atRisk)}
+      </div>${scores()}</div><div class="spacer"></div></div>
+      <div class="col">${statusBlock()}${wakeBtn()}<div class="push"><button class="btn" id="play">${atRisk ? 'Play the next song' : 'Play the song'}</button></div></div></div>`;
+  }
+  const on = audio.playing && !audio.paused;
+  const state = audio.playing ? (audio.paused ? 'Paused' : 'Song playing') : 'Waiting for Spotify';
+  return `${undoBar()}<div class="cols"><div class="col"><div class="panel">${head}${final}
+    <div class="center" style="display:flex;flex-direction:column;gap:0.25rem;padding-top:0.25rem">
+      <p class="lead">Your turn</p><h1 class="name">${esc(p.name)}</h1>${riskLine(atRisk)}
+    </div>
+    <div class="playing"><div class="eq${on ? ' on' : ''}" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <div><p class="it" style="font-size:1.25rem">${state}</p><p class="small body">Title hidden until you lock in</p></div></div>
+  </div></div><div class="col"><div class="panel">${statusBlock()}${wakeBtn()}
+    <ol class="steps"><li>Say your movie guess out loud.</li><li>Place the song by its movie's year.</li></ol>
+    <div class="row"><button class="line-btn" id="pause">${audio.paused ? 'Resume' : 'Pause'}</button><button class="line-btn" id="replay">Replay</button></div>
+    ${scores()}
+  </div><div class="push"><button class="btn" id="place">Place it</button></div></div></div>`;
 }
 
 function screenPlace() {
@@ -345,70 +350,65 @@ function screenPlace() {
   ui.pos = Math.max(0, Math.min(ui.pos, list.length));
   const rows = list.map((no) => { const c = deck.get(no), t = G.pending.includes(no);
     return `<div class="tcard${t ? ' turn' : ''}" data-card><span class="y">${c.year}</span><span class="m">${esc(c.movie)}</span><span class="t">${t ? 'THIS TURN' : 'LOCKED'}</span></div>`; });
-  const myst = `<div class="mystery" id="myst" role="group" aria-label="This song"><svg width="18" height="24" viewBox="0 0 18 24" aria-hidden="true"><g fill="#16151F"><circle cx="5" cy="5" r="2"/><circle cx="13" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="13" cy="12" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="13" cy="19" r="2"/></g></svg><div class="lbl"><b>This song</b><span>Drag, or use the arrows</span></div><button class="arrow" id="up" aria-label="Move earlier">${arrow('M6 15l6-6 6 6')}</button><button class="arrow" id="down" aria-label="Move later">${arrow('M6 9l6 6 6-6')}</button></div>`;
+  const myst = `<div class="mystery" id="myst" role="group" aria-label="This song">${GRIP}<div class="lbl"><b>This song</b><span>Drag, or use the arrows</span></div><button class="arrow" id="up" aria-label="Move earlier">${icon('M6 15l6-6 6 6', 2.2)}</button><button class="arrow" id="down" aria-label="Move later">${icon('M6 9l6 6 6-6', 2.2)}</button></div>`;
   rows.splice(ui.pos, 0, myst);
   const atRisk = G.pending.length;
-  return `<div class="top">${backBtn('back', 'Back to the song')}<span class="brand" style="text-align:center">${esc(me().name)}'s timeline</span>${helpLink}</div>
-  <div class="cols"><div class="col">${atRisk ? `<p style="font-size:0.8125rem;font-weight:600;color:var(--amber)">${atRisk} card${atRisk > 1 ? 's' : ''} at risk</p>` : ''}
-  <h1 style="font-size:1.0625rem;font-weight:600;line-height:1.35">Slide the song to where its movie's year falls</h1>
-  <div class="tl" id="tl"><p class="small">Oldest</p>${rows.join('')}<p class="small">Newest</p></div>
-  </div><div class="col"><div class="push">${atRisk ? '<p class="small" style="text-align:center">Dashed cards are from this turn. A wrong spot loses all of them.</p>' : ''}<button class="big" id="lock">Lock in this spot</button></div></div></div>`;
+  return `<div class="cols"><div class="col"><div class="panel grow">${top(backBtn('back', 'Back to the song'), `${esc(me().name)}'s timeline`, `Round ${G.round} · Song ${G.songs}`)}
+    <div>${riskLine(atRisk)}<p class="body" style="font-size:0.875rem">Slide the song to its movie's year.${atRisk ? ' Pink cards are from this turn.' : ''}</p></div>
+    <div class="tl" id="tl"><p class="label">OLDEST</p>${rows.join('')}<p class="label">NEWEST</p></div>
+  </div></div><div class="col"><div class="push stick"><button class="btn" id="lock">Lock in this spot</button></div></div></div>`;
 }
 
 function screenReveal() {
-  const c = deck.get(G.cur), right = G.result === 'right', next = G.players[(G.turn + 1) % G.players.length].name;
+  const c = deck.get(G.cur), right = G.result === 'right', next = G.players[(G.turn + 1) % G.players.length].name, who = esc(me().name);
   const seg = [[2, '2 pts'], ...(c.others.length ? [[1, '1 pt']] : []), [0, 'Missed']]
     .map(([v, l]) => `<button data-guess="${v}" aria-pressed="${G.guess === v}">${l}</button>`).join('');
-  const chosen = G.guess != null;
-  const n = G.pending.length + 1;
-  let banner, actions, lost = '';
-  if (right) {
-    banner = `<div class="banner ok" role="status"><b>Right spot.</b><span>${n} card${n > 1 ? 's' : ''} this turn.</span></div>`;
-    actions = `<p class="small" style="text-align:center">Push your luck, or bank ${n === 1 ? 'it' : `the ${n} cards`} now?</p>
-      <button class="big" id="more" ${chosen ? '' : 'disabled'}>Keep going: next song</button>
-      <button class="ghost" id="bank" ${chosen ? '' : 'disabled'}>Lock in ${n} card${n > 1 ? 's' : ''}, pass to ${esc(next)}</button>`;
-  } else {
-    banner = `<div class="banner bad" role="status"><b>Wrong spot</b><span>${esc(G.wrongMsg || '')}</span></div>`;
-    if (G.pending.length) lost = `<div class="plist"><p style="font-size:0.875rem;font-weight:600">Lost from this turn</p>${G.pending.map((no) => `<div class="lost"><span class="bebas" style="font-size:1.375rem">${year(no)}</span><span>${esc(deck.get(no).movie)}</span></div>`).join('')}<p class="small">Points for naming movies stay.</p></div>`;
-    actions = `<button class="big" id="pass" ${chosen ? '' : 'disabled'}>Pass to ${esc(next)}</button>`;
-  }
-  return `<div class="top">${homeBtn}<span class="brand" style="text-align:center">${esc(me().name)}'s turn</span>${helpLink}</div>
-  <div class="cols"><div class="col">${banner}${answerCard(G.cur)}</div><div class="col">
-  <div class="plist"><p style="font-size:0.875rem;font-weight:600">Did ${esc(me().name)} name the movie?</p><div class="seg">${seg}</div></div>
-  ${lost}
-  <div class="push">${chosen ? '' : '<p class="small" style="text-align:center">Score the guess to carry on.</p>'}${actions}</div></div></div>`;
+  const chosen = G.guess != null, n = G.pending.length + 1;
+  const banner = right
+    ? `<div class="banner ok" role="status"><b>Right spot.</b><span>${n} card${n > 1 ? 's' : ''} this turn</span></div>`
+    : `<div class="banner bad" role="status"><b>Wrong spot.</b><span>${esc(G.wrongMsg || '')}</span></div>`;
+  const lost = !right && G.pending.length
+    ? `<div style="display:flex;flex-direction:column;gap:0.375rem"><p style="font-size:0.875rem;font-weight:700;color:var(--red)">Lost from this turn</p>${G.pending.map((no) => `<div class="lost"><span class="serif">${year(no)}</span><span>${esc(deck.get(no).movie)}</span></div>`).join('')}<p class="small body">Points for naming movies stay.</p></div>` : '';
+  const hint = chosen ? (right ? `<p class="pill">Push your luck, or bank ${n === 1 ? 'it' : `the ${n} cards`}?</p>` : '') : '<p class="pill">Score the guess to carry on</p>';
+  const actions = right
+    ? `<button class="btn risk" id="more" ${chosen ? '' : 'disabled'}>Keep going: next song</button>
+       <button class="btn" id="bank" ${chosen ? '' : 'disabled'}>Lock in ${n} card${n > 1 ? 's' : ''}, pass to ${esc(next)}</button>`
+    : `<button class="btn" id="pass" ${chosen ? '' : 'disabled'}>Pass to ${esc(next)}</button>`;
+  return `<div class="cols"><div class="col"><div class="panel">${top(homeBtn, 'The answer', `${who}'s turn`)}${banner}${answerCard(G.cur)}</div></div>
+  <div class="col"><div class="panel">${lost}
+    <div style="display:flex;flex-direction:column;gap:0.625rem"><p class="ask">${chosen ? '' : 'First: '}${chosen ? 'D' : 'd'}id ${who} name the movie?</p><div class="seg">${seg}</div></div>
+  </div><div class="push">${hint}${actions}</div></div></div>`;
 }
 
 function screenOver() {
   const ranked = G.players.map((p) => p).sort((a, b) => b.pts - a.pts || b.locked.length - a.locked.length);
   const w = ranked[0], trig = G.players.find((p) => p.locked.length >= WIN_AT);
-  return `<div class="top">${homeBtn}<span class="brand" style="color:var(--amber);text-align:center">Brooke's Scene It</span>${helpLink}</div>
-  <div class="cols"><div class="col">${undoBar()}<div style="display:flex;flex-direction:column;align-items:center;gap:0.25rem;text-align:center">
-    <p class="small">${trig ? `${esc(trig.name)} locked in ${WIN_AT} cards. Round finished.` : 'Out of songs.'}</p>
-    <p class="bebas" style="font-size:1.5rem;color:var(--amber);margin-top:0.625rem">Winner</p>
-    <h1 style="font-family:Fraunces,serif;font-style:italic;font-weight:600;font-size:3.25rem;line-height:1.05">${esc(w.name)}</h1>
-    <p class="bebas" style="font-size:2.5rem;line-height:1">${w.pts} pts</p>
-  </div></div><div class="col">
-  <div class="plist">${ranked.map((p, i) => `<div class="rank${i === 0 ? ' first' : ''}"><span class="bebas" style="font-size:1.5rem;color:var(--muted);width:1.125rem">${i + 1}</span><b>${esc(p.name)}</b><span class="small">${p.locked.length} locked</span><span class="n">${p.pts}</span></div>`).join('')}</div>
-  ${G.best ? `<div class="box"><p style="font-size:0.8125rem;font-weight:600;color:var(--amber)">Best streak</p><p>${esc(G.best.name)}: ${G.best.streak} in a row, ending with ${esc(G.best.movie)}.</p></div>` : ''}
-  <div class="push"><button class="big" id="again">Play again</button><button class="ghost" id="newplayers">New players</button></div></div></div>`;
+  const ranks = ranked.map((p, i) => `<div class="rank${i === 0 ? ' first' : ''}"><span class="serif">${i + 1}</span><b>${esc(p.name)}</b><span class="small body">${p.locked.length} locked</span><span class="n">${p.pts}</span></div>`).join('');
+  const best = G.best ? `<p class="body" style="text-align:center;font-size:0.875rem">Best streak: <span class="it" style="font-size:1.0625rem;color:var(--ink)">${esc(G.best.name)}, ${G.best.streak} in a row, ending with ${esc(G.best.movie)}</span></p>` : '';
+  return `${undoBar()}<div class="cols"><div class="col"><div class="spacer"></div><div class="panel">${top(homeBtn, 'Game over', trig ? `${esc(trig.name)} locked in ${WIN_AT} cards` : 'Out of songs')}
+    <div class="center" style="display:flex;flex-direction:column;gap:0.125rem;padding:0.25rem 0">
+      <p class="lead">The winner is</p><h1 class="name" style="font-size:4.125rem">${esc(w.name)}</h1>${ORN}
+      <p class="serif" style="font-weight:500;font-size:2rem;line-height:1.1">${w.pts} points</p>
+    </div></div></div>
+  <div class="col"><div class="panel"><div class="plist" style="gap:0.125rem">${ranks}</div>${best}</div>
+    <div class="push"><button class="btn" id="again">Play again</button><button class="btn quiet" id="newplayers">New players</button></div></div></div>`;
 }
 
 function screenHome() {
   const live = !G.over;
-  return `<div class="top">${backBtn('resumeTop', 'Back to the game')}<span class="brand" style="text-align:center">Players</span>${helpLink}</div>
-  <div class="cols"><div class="col"><p class="small" style="text-align:center">${live ? `Round ${G.round} · Song ${G.songs} · ${esc(me().name)}'s turn` : 'Game over'}</p>
-  <div class="plist">
-    ${G.players.map((p, i) => `<div class="pl"><b>${esc(p.name)}</b><span class="small">${p.pts} pts · ${p.locked.length} locked</span>${live && i !== G.turn && G.players.length > 1
-      ? `<button class="x" data-drop="${i}" aria-label="Remove ${esc(p.name)}">×</button>` : '<span style="width:2.75rem"></span>'}</div>`).join('')}
-    ${ui.dropAsk != null ? `<div class="box"><p>Remove ${esc(G.players[ui.dropAsk].name)}? Their points and timeline go too.</p><div class="row" style="margin-top:0.5rem"><button class="ghost" id="dropNo">Keep</button><button class="ghost" id="dropYes" style="border-color:#5A3A42;color:#FFC2CC">Remove</button></div></div>` : ''}
-    ${live ? `<form id="join" class="row" style="gap:0.5rem"><label for="joinName" hidden>New player's name</label><input type="text" id="joinName" placeholder="Add a player" autocomplete="off" maxlength="16" enterkeyhint="done"><button class="ghost" style="flex:none;width:auto;padding:0 1.25rem;border-radius:0.875rem;min-height:3.25rem">Add</button></form>
-    <p class="small">New players join at the end of the turn order with one starting movie and 0 points.</p>` : ''}
-  </div></div><div class="col">${sizeControl()}
-  <div class="push">
-    <button class="big" id="resume">${live ? 'Back to the game' : 'See the scores'}</button>
-    <button class="ghost" id="newgame" style="${ui.endAsk ? 'border-color:#5A3A42;color:#FFC2CC' : ''}">${ui.endAsk ? 'Yes, end this game' : 'End game and start a new one'}</button>
-    ${ui.endAsk ? '<p class="small" style="text-align:center">Tap again to end it. Scores will be lost.</p>' : ''}
+  const rows = G.players.map((p, i) => `<div class="pl"><b>${esc(p.name)}</b><span class="small">${p.pts} pts · ${p.locked.length} locked</span>${
+    live && i === G.turn ? '<span class="tag">NOW</span>'
+    : live && G.players.length > 1 ? `<button class="x" data-drop="${i}" aria-label="Remove ${esc(p.name)}">×</button>` : '<span class="gap44"></span>'}</div>`).join('');
+  const confirm = ui.dropAsk != null ? `<div class="confirm"><p>Remove ${esc(G.players[ui.dropAsk].name)}? Their points and timeline go too.</p><div class="row"><button id="dropNo">Keep</button><button class="danger" id="dropYes">Remove</button></div></div>` : '';
+  return `<div class="cols"><div class="col"><div class="panel">${top(backBtn('resumeTop', 'Back to the game'), 'Players', live ? `Round ${G.round} · Song ${G.songs} · ${esc(me().name)}'s turn` : 'Game over')}
+    <div class="plist">${rows}</div>${confirm}
+    ${live ? `<form id="join" class="addrow"><label for="joinName" hidden>New player's name</label><input type="text" id="joinName" placeholder="Add a player" autocomplete="off" maxlength="16" enterkeyhint="done"><button>Add</button></form>
+    <p class="body" style="font-size:0.8125rem">New players join at the end of the turn order with one starting movie and 0 points. The player whose turn it is can't be removed.</p>` : ''}
+    <div class="divide">${sizeControl()}</div>
+  </div></div><div class="col"><div class="push">
+    <button class="btn" id="resume">${live ? 'Back to the game' : 'See the scores'}</button>
+    <button class="btn danger" id="newgame">${ui.endAsk ? 'Yes, end this game' : 'End game and start a new one'}</button>
+    ${ui.endAsk ? '<p class="pill">Tap again to end it. Scores will be lost.</p>' : ''}
   </div></div></div>`;
 }
 
